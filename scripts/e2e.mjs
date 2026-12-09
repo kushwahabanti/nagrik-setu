@@ -114,10 +114,18 @@ await test("officer flow, citizen updates, history actor/time, notifications, re
   assert.equal((await detail(cit, first)).complaint.status, "UNDER_REVIEW");
   eq(await patch(roads, first, { action: "status", status: "IN_PROGRESS" }), 200);
   eq(await patch(roads, first, { action: "status", status: "RESOLVED" }), 400);
-  eq(await patch(roads, first, { action: "status", status: "RESOLVED", note: "Pothole filled" }), 200);
+  eq(await patch(roads, first, { action: "status", status: "RESOLVED", note: "Pothole filled" }), 400); // proof photo required
+  eq(await patch(roads, first, { action: "status", status: "RESOLVED", note: "Pothole filled", images: [image] }), 400); // citizen's photo is not allowed
+  const fixed = (await upload(roads, await png(7))).data.id;
+  eq(await patch(roads, first, { action: "status", status: "RESOLVED", note: "Pothole filled", images: [fixed] }), 200);
+  eq(await cit(`/api/images/${fixed}`), 200);
+  eq(await other(`/api/images/${fixed}`), 404);
+  eq(await san(`/api/images/${fixed}`), 404);
+  eq(await admin(`/api/images/${fixed}`), 200); // admin can see work-done photos
+  assert.ok((await admin(`/api/complaints/${first}`)).data.complaint.resolutionImages.length === 1);
   eq(await patch(cit, first, { action: "reopen", note: "The patch has already broken" }), 200);
   eq(await patch(roads, first, { action: "status", status: "IN_PROGRESS" }), 200);
-  eq(await patch(roads, first, { action: "status", status: "RESOLVED", note: "Repaired again" }), 200);
+  eq(await patch(roads, first, { action: "status", status: "RESOLVED", note: "Repaired again", images: [(await upload(roads, await png(8))).data.id] }), 200);
   eq(await patch(cit, first, { action: "feedback", rating: 4 }), 200);
   const d = await detail(cit, first);
   assert.equal(d.complaint.status, "CLOSED");
@@ -188,6 +196,35 @@ await test("bad input, cross-site requests and login brute force are blocked", a
   let last;
   for (let i = 0; i < 10; i++) last = await attacker("/api/auth/login", { method: "POST", body: { email: "citizen@demo.local", password: "wrong" } });
   eq(last, 429);
+});
+
+await test("reference tracking works without login and hides personal data", async () => {
+  const ref = (await detail(cit, first)).complaint.referenceNo;
+  const r = await anon(`/api/track?ref=${ref.toLowerCase()}`);
+  eq(r, 200);
+  assert.equal(r.data.referenceNo, ref);
+  assert.ok(!JSON.stringify(r.data).includes("citizen@demo.local"));
+  assert.ok(!("citizenId" in r.data) && !("location" in r.data) && !("images" in r.data));
+  eq(await anon("/api/track?ref=GRV-2099-999999"), 404);
+});
+await test("SLA overdue: flag, filter and analytics", async () => {
+  const id = (await roads("/api/complaints?status=ASSIGNED")).data.complaints[0]._id;
+  await mongoose.connection.collection("complaints").updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $set: { createdAt: new Date(Date.now() - 20 * 864e5) } });
+  assert.ok((await admin("/api/complaints?overdue=1")).data.complaints.map((c) => String(c._id)).includes(id));
+  assert.equal((await admin("/api/complaints?overdue=1&status=RESOLVED")).data.complaints.length, 0);
+  const stats = (await admin("/api/admin/analytics")).data;
+  assert.ok(stats.overdue >= 1 && stats.daily.length === 14 && Array.isArray(stats.perDepartment));
+});
+await test("officer adds progress photos; CSV export is admin only", async () => {
+  const id = (await roads("/api/complaints?status=ASSIGNED")).data.complaints[0]._id;
+  const pid = (await upload(roads, await png(9))).data.id;
+  eq(await patch(roads, id, { action: "progress", note: "Work started on site", images: [pid] }), 200);
+  eq(await patch(roads, id, { action: "progress", images: [] }), 400);
+  assert.equal((await detail(roads, id)).complaint.progressImages.length, 1);
+  eq(await roads(`/api/images/${pid}`), 200);
+  eq(await other(`/api/images/${pid}`), 404);
+  eq(await admin("/api/admin/export"), 200);
+  eq(await cit("/api/admin/export"), 403);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

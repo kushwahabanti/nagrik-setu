@@ -13,6 +13,7 @@ export default async function Home() {
         <p className="mt-3 max-w-xl text-blue-100">Add photos and a map location. Your complaint goes to the responsible department, and you can track every update.</p>
         <div className="mt-6 flex flex-wrap gap-3">
           <Link href={submit} className="btn-alt">{user && user.role !== "citizen" ? "Open dashboard" : "Submit a complaint"}</Link>
+          <Link href="/track" className="btn-alt">Track a complaint</Link>
           {!user && <Link href="/login" className="btn">Sign in</Link>}
         </div>
       </section>

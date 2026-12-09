@@ -5,7 +5,7 @@ import { useApi, useCategories, ErrorText } from "./client";
 import ComplaintCard from "./ComplaintCard";
 
 export default function ComplaintList({ base, staff, fixed = "" }) {
-  const [f, setF] = useState({ status: "", category: "", duplicate: "", mine: "" });
+  const [f, setF] = useState({ status: "", category: "", duplicate: "", mine: "", overdue: "" });
   const [page, setPage] = useState(1);
   const categories = useCategories();
   const query = new URLSearchParams([...Object.entries(f).filter(([, v]) => v), ["page", page]]);
@@ -18,6 +18,7 @@ export default function ComplaintList({ base, staff, fixed = "" }) {
         {staff && <>
           <label className="lbl">Category<select className="input" value={f.category} onChange={(e) => set("category", e.target.value)}><option value="">All</option>{categories.list.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}</select></label>
           <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={!!f.duplicate} onChange={(e) => set("duplicate", e.target.checked ? "1" : "")} />Possible duplicates</label>
+          <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={!!f.overdue} onChange={(e) => set("overdue", e.target.checked ? "1" : "")} />Overdue only</label>
           {staff === "officer" && <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={!!f.mine} onChange={(e) => set("mine", e.target.checked ? "1" : "")} />My cases only</label>}
         </>}
       </div>

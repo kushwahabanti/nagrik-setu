@@ -1,5 +1,6 @@
 "use client";
 import { useParams } from "next/navigation";
+import { slaDueAt } from "@/lib/constants";
 import { useApi, useCategories, ErrorText, StatusBadge, when } from "./client";
 import MapPicker from "./MapPicker";
 import StatusTimeline from "./StatusTimeline";
@@ -21,8 +22,25 @@ export default function ComplaintDetail({ children }) {
         <p className="whitespace-pre-wrap break-words">{c.description}</p>
         <p className="text-sm text-slate-600">{categories.name(c.category)} · {c.departmentId?.name || "Awaiting triage"} · Officer: {c.officerId?.name || "not yet assigned"} · Submitted {when(c.createdAt)}</p>
         {c.citizenId?.name && <p className="text-sm">Citizen: {c.citizenId.name} · {c.citizenId.email} {c.citizenId.mobile && `· ${c.citizenId.mobile}`}</p>}
+        {!["RESOLVED", "CLOSED", "REJECTED"].includes(c.status) && (
+          <p className={`text-sm font-semibold ${new Date() > slaDueAt(c.createdAt, c.category) ? "text-red-700" : ""}`}>
+            {new Date() > slaDueAt(c.createdAt, c.category) ? "Overdue since: " : "Due by: "}{when(slaDueAt(c.createdAt, c.category))}
+          </p>
+        )}
         {c.feedback?.rating && <p className="text-sm">Citizen feedback: {c.feedback.rating}/5 {c.feedback.comment}</p>}
         {c.images.length > 0 && <div className="flex flex-wrap gap-3">{c.images.map((img, i) => <a key={img} href={`/api/images/${img}`} target="_blank" rel="noreferrer"><img src={`/api/images/${img}`} alt={`Evidence photo ${i + 1}`} className="h-36 rounded-lg border object-cover" /></a>)}</div>}
+        {c.progressImages?.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">Progress photos</p>
+            <div className="flex flex-wrap gap-3">{c.progressImages.map((img, i) => <a key={img} href={`/api/images/${img}`} target="_blank" rel="noreferrer"><img src={`/api/images/${img}`} alt={`Progress photo ${i + 1}`} className="h-36 rounded-lg border object-cover" /></a>)}</div>
+          </div>
+        )}
+        {c.resolutionImages?.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">Work done photos</p>
+            <div className="flex flex-wrap gap-3">{c.resolutionImages.map((img, i) => <a key={img} href={`/api/images/${img}`} target="_blank" rel="noreferrer"><img src={`/api/images/${img}`} alt={`Work done photo ${i + 1}`} className="h-36 rounded-lg border object-cover" /></a>)}</div>
+          </div>
+        )}
         {c.address && <p className="text-sm break-words">Address: {c.address}</p>}
         {point ? <MapPicker value={point} /> : <p className="text-sm text-slate-600">No map location provided.</p>}
       </section>

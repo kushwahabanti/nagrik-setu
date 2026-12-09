@@ -17,18 +17,41 @@ function Overview() {
   const { data, error } = useApi("/api/admin/analytics");
   const categories = useCategories();
   if (!data) return error ? <ErrorText>{error}</ErrorText> : <p>Loading…</p>;
+  const max = Math.max(1, ...data.daily.map((d) => d.count));
   return (
     <div className="space-y-4">
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[["Complaints", data.total], ["Open", data.open], ["In triage", data.triage], ["Users", data.users]].map(([k, v]) => <div key={k} className="card"><dt className="text-sm text-slate-600">{k}</dt><dd className="text-2xl font-bold">{v}</dd></div>)}</dl>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="h2">Overview</h2>
+        <a className="btn" href="/api/admin/export">Download CSV</a>
+      </div>
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-6">{[["Complaints", data.total], ["Open", data.open], ["Overdue", data.overdue], ["In triage", data.triage], ["Avg days to resolve", data.avgResolutionDays ?? "-"], ["Users", data.users]].map(([k, v]) => <div key={k} className="card"><dt className="text-sm text-slate-600">{k}</dt><dd className="text-2xl font-bold">{v}</dd></div>)}</dl>
+      <div className="card">
+        <h2 className="h2">Complaints per day (last 14 days)</h2>
+        <div className="flex h-40 items-end gap-1" role="img" aria-label="Complaints per day, last 14 days">
+          {data.daily.map((d) => (
+            <div key={d.day} className="flex h-full min-w-0 flex-1 flex-col justify-end gap-1">
+              <span className="text-center text-xs text-slate-600">{d.count || ""}</span>
+              <div className="w-full rounded-t bg-blue-600" style={{ height: `${(d.count / max) * 100}%` }} />
+              <span className="text-center text-[10px] text-slate-500">{d.day.slice(8)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
       <div className="grid gap-4 lg:grid-cols-3">
         <Bars title="Open by department" rows={data.workload} />
         <Bars title="By status" rows={data.byStatus.map((s) => ({ name: label(s._id), count: s.count }))} />
         <Bars title="By category" rows={data.byCategory.map((s) => ({ name: categories.name(s._id), count: s.count }))} />
       </div>
+      <div className="card overflow-x-auto">
+        <h2 className="h2">Department performance</h2>
+        <table className="w-full text-left text-sm">
+          <thead><tr className="border-b text-slate-600"><th className="py-2">Department</th><th>Open</th><th>Resolved</th><th>Avg days</th></tr></thead>
+          <tbody>{data.perDepartment.map((d) => <tr key={d.name} className="border-b last:border-0"><td className="py-2">{d.name}</td><td>{d.open}</td><td>{d.resolved}</td><td>{d.avgDays ?? "-"}</td></tr>)}</tbody>
+        </table>
+      </div>
     </div>
   );
 }
-
 const areasToText = (a) => a.map((x) => `${x.name}, ${x.lat}, ${x.lng}, ${x.radiusKm}`).join("\n");
 const textToAreas = (t) => t.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
   const p = l.split(",").map((s) => s.trim());

@@ -10,6 +10,8 @@ const schema = new mongoose.Schema({
   category: { type: String, default: null },
   categorySource: { type: String, enum: ["CITIZEN", "AI", "STAFF", null], default: null },
   images: [{ type: ObjectId, ref: "Upload" }],
+  resolutionImages: [{ type: ObjectId, ref: "Upload" }], // photos of the completed work
+  progressImages: [{ type: ObjectId, ref: "Upload" }], // photos taken while work is in progress
   // GeoJSON [longitude, latitude]; left undefined when the citizen gives no location
   location: { type: { type: String, enum: ["Point"] }, coordinates: { type: [Number], default: undefined } },
   address: String,

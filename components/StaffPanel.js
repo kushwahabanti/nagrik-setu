@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { label } from "@/lib/constants";
 import { api, useApi, ErrorText, when } from "./client";
+import ImageUploader from "./ImageUploader";
 
 export default function StaffPanel({ data, reload, categories, role }) {
   const { complaint: c, analysis: a, allowed } = data;
@@ -11,6 +12,8 @@ export default function StaffPanel({ data, reload, categories, role }) {
   const [note, setNote] = useState("");
   const [status, setStatus] = useState("");
   const [category, setCategory] = useState("");
+  const [proof, setProof] = useState([]); // photos of completed work
+  const [progress, setProgress] = useState([]); // photos taken during work
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const closed = ["CLOSED", "REJECTED", "RESOLVED"].includes(c.status);
@@ -21,7 +24,7 @@ export default function StaffPanel({ data, reload, categories, role }) {
       const r = await fn();
       // An officer loses access once a case leaves their department.
       if (r?.moved && role === "officer") return router.push("/officer/dashboard");
-      setNote(""); setStatus(""); setCategory(""); await reload();
+      setNote(""); setStatus(""); setCategory(""); setProof([]); setProgress([]); await reload();
     } catch (e) { setError(e.message); }
     setBusy(false);
   }
@@ -53,10 +56,23 @@ export default function StaffPanel({ data, reload, categories, role }) {
         <h2 className="h2">Actions</h2>
         <ErrorText>{error}</ErrorText>
         <label className="lbl">Note (visible to the citizen; required to reject, resolve, request information or return to triage)<textarea className="input" rows={3} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} /></label>
+        {!closed && (
+          <div className="space-y-2 rounded-lg bg-sky-50 p-3">
+            <p className="text-sm font-semibold text-sky-900">Progress photos (optional, 1 to 4)</p>
+            <ImageUploader images={progress} setImages={setProgress} setBusy={setBusy} />
+            <button type="button" className="btn-alt" disabled={busy || progress.length === 0} onClick={() => run(() => api(`/api/complaints/${c._id}`, { method: "PATCH", body: { action: "progress", note, images: progress.map((i) => i.id) } }))}>Add progress photos</button>
+          </div>
+        )}
+        {status === "RESOLVED" && (
+          <div className="space-y-2 rounded-lg bg-green-50 p-3">
+            <p className="text-sm font-semibold text-green-900">Photos of the completed work (required, 1 to 4)</p>
+            <ImageUploader images={proof} setImages={setProof} setBusy={setBusy} />
+          </div>
+        )}
         <div className="flex flex-wrap items-end gap-2">
           {allowed.length > 0 && <>
             <label className="lbl">New status<select className="input" value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Choose…</option>{allowed.map((s) => <option key={s} value={s}>{label(s)}</option>)}</select></label>
-            <button className="btn" disabled={busy || !status} onClick={() => patch({ action: "status", status })}>Update status</button>
+            <button className="btn" disabled={busy || !status || (status === "RESOLVED" && proof.length === 0)} onClick={() => patch({ action: "status", status, ...(status === "RESOLVED" && { images: proof.map((i) => i.id) }) })}>Update status</button>
           </>}
           {!closed && <button className="btn-alt" disabled={busy} onClick={() => patch({ action: "comment" })}>Post update only</button>}
           {!closed && role === "officer" && !c.officerId && <button className="btn-alt" disabled={busy} onClick={() => patch({ action: "claim" })}>Take this case</button>}

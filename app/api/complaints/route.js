@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { route, readJson, str, objectId, fail, rateLimit } from "@/lib/api";
 import { complaintScope } from "@/lib/access";
-import { STATUSES, MAX_IMAGES } from "@/lib/constants";
+import { STATUSES, MAX_IMAGES, overdueQuery } from "@/lib/constants";
 import Complaint from "@/models/Complaint";
 import Upload from "@/models/Upload";
 import "@/models/Department";
@@ -21,6 +21,11 @@ export const GET = route({}, async ({ req, user }) => {
   if (q.get("duplicate") === "1" && user.role !== "citizen") filter.possibleDuplicate = true;
   if (q.get("mine") === "1" && user.role === "officer") filter.officerId = user.id;
   if (q.get("triage") === "1" && user.role === "admin") Object.assign(filter, { departmentId: null, status: { $nin: ["CLOSED", "REJECTED"] } });
+  if (q.get("overdue") === "1") {
+    const od = overdueQuery();
+    filter.$or = od.$or;
+    if (!filter.status) filter.status = od.status;
+  }
   const page = Math.max(1, parseInt(q.get("page")) || 1), size = 20;
   const fields = "referenceNo title category status departmentId address location createdAt" + (user.role === "citizen" ? "" : " possibleDuplicate needsReview");
   const [items, total] = await Promise.all([

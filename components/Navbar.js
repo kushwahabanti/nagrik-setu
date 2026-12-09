@@ -30,6 +30,7 @@ export default function Navbar({ user }) {
         {user ? (
           <div className="flex items-center gap-2">
             <Link href={`/${user.role}/dashboard`} className="btn-alt">Dashboard</Link>
+            <Link href="/profile" className="btn-alt">Profile</Link>
             <button onClick={toggle} className="btn-alt" aria-expanded={open} aria-label={`Notifications, ${n.unread} unread`}>🔔{n.unread > 0 && <span className="ml-1 rounded-full bg-red-600 px-1.5 text-xs text-white">{n.unread}</span>}</button>
             <button onClick={logout} className="btn-alt">Sign out</button>
           </div>

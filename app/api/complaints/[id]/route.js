@@ -1,8 +1,9 @@
 import { route, readJson, str, objectId, fail, rateLimit } from "@/lib/api";
 import { canAccess } from "@/lib/access";
-import { STAFF_TRANSITIONS, NOTE_REQUIRED, REOPEN_DAYS } from "@/lib/constants";
+import { STAFF_TRANSITIONS, NOTE_REQUIRED, REOPEN_DAYS, MAX_IMAGES } from "@/lib/constants";
 import Complaint from "@/models/Complaint";
 import StatusHistory from "@/models/StatusHistory";
+import Upload from "@/models/Upload";
 import AIAnalysis from "@/models/AIAnalysis";
 import "@/models/User";
 import "@/models/Department";
@@ -84,12 +85,28 @@ export const PATCH = route({}, async ({ req, user, params }) => {
     if (next === "CLOSED" && user.role !== "admin") fail(403, "Only an admin can close without citizen feedback");
     if (next === "ASSIGNED" && !c.departmentId) fail(409, "Assign a department first");
     const note = str(b.note, "Note", { min: NOTE_REQUIRED.includes(next) ? 5 : 0, max: 2000 });
+    if (next === "RESOLVED") {
+      // Proof of work is required: 1 to 4 photos uploaded by this staff member and not yet used.
+      const ids = Array.isArray(b.images) ? [...new Set(b.images.map((i) => objectId(i, "image id")))] : [];
+      if (ids.length < 1 || ids.length > MAX_IMAGES) fail(400, `Upload 1 to ${MAX_IMAGES} photos of the completed work`);
+      if ((await Upload.countDocuments({ _id: { $in: ids }, ownerId: user.id, complaintId: null })) !== ids.length) fail(400, "One or more photos are invalid");
+      await Upload.updateMany({ _id: { $in: ids } }, { complaintId: c._id });
+      c.resolutionImages = ids;
+      c.resolvedAt = new Date();
+    }
     c.status = next;
-    if (next === "RESOLVED") c.resolvedAt = new Date();
     if (user.role === "officer" && !c.officerId) c.officerId = user.id;
     return save(note);
   }
   if (["CLOSED", "REJECTED", "RESOLVED"].includes(old)) fail(409, "This complaint is no longer open for changes");
+  if (b.action === "progress") {
+    const ids = Array.isArray(b.images) ? [...new Set(b.images.map((i) => objectId(i, "image id")))] : [];
+    if (ids.length < 1 || ids.length > MAX_IMAGES) fail(400, `Upload 1 to ${MAX_IMAGES} progress photos`);
+    if ((await Upload.countDocuments({ _id: { $in: ids }, ownerId: user.id, complaintId: null })) !== ids.length) fail(400, "One or more photos are invalid");
+    await Upload.updateMany({ _id: { $in: ids } }, { complaintId: c._id });
+    c.progressImages.push(...ids);
+    return save(str(b.note, "Note", { max: 2000 }) || `${ids.length} progress photo(s) added`);
+  }
   if (b.action === "comment") {
     c.increment();
     return save(str(b.note, "Update", { min: 3, max: 2000 }));

@@ -33,16 +33,28 @@ Citizens report public issues (potholes, garbage, water leakage, streetlights, d
 - Submit a complaint with title, description, optional category, up to 4 photos, and a GPS location or a map pin.
 - Get a unique reference number (`GRV-2026-000001`) and see all own complaints.
 - Track status and timeline, add details when staff asks, rate and accept a resolution, request reopening within 30 days, and appeal a rejection once.
+- Track any complaint without signing in, using its reference number (`/track`). The public view shows only status and dates.
+- See photos of work in progress and of the completed work (uploaded by the officer). Citizens and admins can see both.
+- Download the complaint history as CSV, or open a printable page and save it as PDF.
+- Forgot password: a reset link is sent by email and expires in 30 minutes.
+- Profile page: update name and mobile, and change password. Email, role and department are managed by the admin.
 
 ### Officer
 - Department queue with filters: status, category, possible duplicates, and "my cases only".
 - Take a case, update status with a note, post updates, correct the category (which re-routes the case), or return it to central triage.
 - See AI suggestions, duplicate candidates, and evidence review flags.
+- Upload progress photos (1 to 4) while work is in progress.
+- Resolving a complaint requires 1 to 4 photos of the completed work.
+- "Overdue only" filter, and an overdue badge on cases past their SLA.
+- Profile page (same as citizens).
 
 ### Admin
 - Overview statistics, triage queue, and all complaints.
 - Assign a complaint to a department and an officer.
 - Manage departments (categories, service areas, citywide fallback), categories (add, enable, disable), and users (roles, department, active status).
+- Overview: total, open, overdue and triage counts, average days to resolve, complaints per day (last 14 days), and department performance.
+- Download all complaints as CSV (up to 5,000 rows, newest first).
+- Profile page (same as citizens).
 
 ### System
 - AI category suggestion with Gemini. It only suggests; it never rejects or deletes.
@@ -50,6 +62,7 @@ Citizens report public issues (potholes, garbage, water leakage, streetlights, d
 - Evidence review signals (for example, the same photo in two complaints). These are never treated as proof of a fake complaint.
 - Automatic routing by category and service area, with manual triage as the fallback.
 - Full status history (who changed what, and when) and in-app notifications.
+- SLA deadlines per category (for example, garbage 2 days, roads 7 days). Open complaints past their deadline are flagged as overdue.
 - Role-based access on every API, private photos, and rate limiting.
 
 ---
@@ -210,6 +223,12 @@ Put these in `.env.local` locally and in Vercel's Environment Variables in produ
 | `CLOUDINARY_API_SECRET` | Production | Cloudinary API secret |
 | `GEMINI_API_KEY` | Optional | Enables AI suggestions. Without it, AI is off |
 | `GEMINI_MODEL` | Optional | Default `gemini-3.8-flash` |
+| `APP_URL` | Production | Public site address, used in password reset links (for example `https://your-app.vercel.app`) |
+| `SMTP_HOST` | Production | Mail server for password reset emails. Without it, local dev prints the link in the terminal |
+| `SMTP_PORT` | Optional | Default `587` (use `465` for SSL) |
+| `SMTP_USER` | Production | Mail account user name |
+| `SMTP_PASS` | Production | Mail account password or app password |
+| `EMAIL_FROM` | Optional | Sender address shown in reset emails. Defaults to `SMTP_USER` |
 | `SEED_PASSWORD` | Local only | Password for demo accounts created by `npm run seed`. Remove it in production |
 | `TEST_MONGODB_URI` | Tests only | Local test database (name must contain `test`; it is wiped) |
 | `GEMINI_BASE_URL` | Tests only | Points AI to a fake server |
@@ -246,7 +265,11 @@ Drainage and Sewerage has no demo officer. Create one: register an account, sign
 | `/login`, `/register` | Everyone | Sign in and citizen registration |
 | `/citizen/dashboard` | Citizen | Own complaints with filters |
 | `/citizen/submit` | Citizen | New complaint (details, photos, location, preview) |
-| `/citizen/complaints/[id]` | Citizen (owner) | Status, timeline, actions, feedback, reopen |
+| `/citizen/complaints/[id]` | Citizen (owner) | Status, timeline, photos, actions, feedback, reopen, history download |
+| `/track` | Everyone | Track a complaint by reference number |
+| `/profile` | Signed in (all roles) | View and edit name and mobile, change password |
+| `/forgot-password` | Everyone | Request a password reset email |
+| `/reset-password?token=...` | Everyone (with link) | Set a new password from the emailed link |
 | `/officer/dashboard` | Officer | Department queue |
 | `/officer/complaints/[id]` | Officer (department) | AI result, duplicates, status controls, assignment |
 | `/admin/dashboard` | Admin | Overview, triage, all complaints, departments, categories, users |
@@ -266,18 +289,24 @@ All routes are under `/api`. Non-GET requests must come from the same origin. Er
 | `/auth/login` | POST | Public | Sign in (sets session cookie) |
 | `/auth/logout` | POST | Signed in | Sign out |
 | `/auth/me` | GET | Public | Current user or `null` |
+| `/auth/forgot` | POST | Public | Send a password reset email. Always returns the same answer |
+| `/auth/reset` | POST | Public (with token) | Set a new password using the emailed token |
+| `/track` | GET | Public | Complaint status by reference number (`?ref=`). No personal data |
+| `/profile` | GET, PATCH | Signed in | Read own profile. PATCH actions: `details` (name, mobile), `password` |
 | `/categories` | GET | Public | Active categories |
 | `/upload` | POST | Citizen | Upload and verify one photo (multipart `file`) |
 | `/images/[id]` | GET | Owner or department staff or admin | Private photo |
 | `/complaints` | GET | Any signed-in role | List, scoped by role. Query: `status`, `category`, `duplicate=1`, `mine=1`, `triage=1`, `page` |
 | `/complaints` | POST | Citizen | Create complaint |
 | `/complaints/[id]` | GET | Owner or department staff or admin | Detail, history, and (staff only) AI analysis |
-| `/complaints/[id]` | PATCH | Role-dependent | Actions: `add_details`, `feedback`, `reopen`, `status`, `comment`, `claim`, `category`, `triage` |
+| `/complaints/[id]` | PATCH | Role-dependent | Actions: `add_details`, `feedback`, `reopen`, `status`, `progress`, `comment`, `claim`, `category`, `triage` |
+| `/complaints/[id]/export` | GET | Citizen (owner) | History as CSV. Add `?format=html` for a printable page (save as PDF) |
 | `/ai/analyze` | POST | Officer, admin | Run AI analysis again |
 | `/officer/assign` | PATCH | Admin | Assign department and optional officer |
 | `/notifications` | GET | Signed in | Latest 20 notifications and unread count |
 | `/notifications` | PATCH | Signed in | Mark all as read |
-| `/admin/analytics` | GET | Admin | Counts by status, category, and department |
+| `/admin/analytics` | GET | Admin | Totals, overdue, average days, daily counts, department performance |
+| `/admin/export` | GET | Admin | All complaints as CSV (up to 5,000 rows) |
 | `/admin/departments` | GET, POST, PATCH | Admin | Manage departments and service areas |
 | `/admin/categories` | GET, POST, PATCH | Admin | Add, enable, or disable categories |
 | `/admin/users` | GET, PATCH | Admin | Change role, department, or active status |
@@ -298,6 +327,13 @@ Lists return `{ complaints, total, page, pages }`, with 20 items per page.
 | Complaints per citizen | 10 per hour |
 | Uploads per user | 30 per hour |
 | Login | 8 failed tries per email and IP, and 30 per IP, per 15 minutes |
+| Password reset request | 3 per email per hour, and 10 per IP per hour |
+| Password reset link | Valid 30 minutes, works once |
+| Password change (profile) | 5 tries per 15 minutes |
+| Public tracking | 30 lookups per IP per 15 minutes |
+| Resolving a complaint | Needs 1 to 4 photos of the completed work |
+| Progress photos | 1 to 4 per upload |
+| SLA days | Roads 7, Garbage 2, Water leakage 2, Streetlight 5, Drainage 7, Other 14 |
 | Registration | 10 per IP per hour |
 | Duplicate search | 200 m, 30 days |
 | Reopening window | 30 days after resolution |
@@ -370,8 +406,8 @@ To create staff accounts in production, register them as citizens, then change t
 
 ## Known limitations
 
-- Notifications are in-app only. No email or SMS.
-- No email verification and no password reset.
+- In-app notifications only. Email is used only for password reset.
+- No email verification at sign-up.
 - No data retention or deletion policy. Define one before real use.
 - Uploaded photos that are never attached to a complaint are not cleaned up.
 - No image forensic model; signals are basic metadata and hash checks.
